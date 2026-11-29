@@ -10,6 +10,20 @@ const P = { subjectId: '', chapters: new Set(), n: 30, diff: 'all', key: true, s
 const X = { mode: 'exam', bpId: '', bps: null, set: null, printedId: null, info: null };
 const COUNTS = [10, 20, 30, 40, 50];
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+/** v3.10.1 answer positions for a printed set: an even spread of A–D in a random order (no letter 3× in a row), so the key can't be guessed from a lopsided sheet */
+function keyTargets(n) {
+  let best = [];
+  for (let t = 0; t < 40; t++) {
+    best = shuffle(Array.from({ length: n }, (_, i) => i % 4));
+    if (!best.some((v, i) => i > 1 && v === best[i - 1] && v === best[i - 2])) break;
+  }
+  return best;
+}
+/** option order that puts the key at position `pos` (other options shuffled) */
+function orderWithKey(letters, key, pos) {
+  if (!letters.includes(key) || pos == null || pos >= letters.length) return shuffle([...letters]);
+  const rest = shuffle(letters.filter(k => k !== key)); rest.splice(pos, 0, key); return rest;
+}
 
 export async function renderPrint(body) {
   const cat = await catalog();
@@ -83,9 +97,11 @@ async function build(cat) {
   // chapter order, and questions that share a passage next to each other
   const pos = Object.fromEntries(order.map((id, i) => [id, i]));
   picked.sort((a, b) => pos[a.chapter_id] - pos[b.chapter_id] || String(a.context_id || a.id).localeCompare(String(b.context_id || b.id)));
+  const free = picked.filter(q => !q.lock_options && ['A', 'B', 'C', 'D'].every(k => q.options?.[k] != null));
+  const tgt = new Map(); keyTargets(free.length).forEach((p, i) => tgt.set(free[i].id, p));
   const qs = await Promise.all(picked.map(async (q) => {
     const letters = ['A', 'B', 'C', 'D'].filter(k => q.options?.[k] != null);
-    const ord = q.lock_options ? letters : shuffle([...letters]);
+    const ord = q.lock_options ? letters : orderWithKey(letters, q.answer_key, tgt.get(q.id));
     return { ...q, opts: ord.map(k => q.options[k]), keyPos: ord.indexOf(q.answer_key), img: q.image_path ? await imageUrl(q.image_path) : null };
   }));
   const sub = cat.subjects.find(s => s.id === P.subjectId);
@@ -218,7 +234,7 @@ async function renderExam(body, cat, seg) {
     <div class="panel pr-form">
       ${seg}
       <h3>Latihan ujian sesuai kisi-kisi</h3>
-      <p class="note" style="margin:2px 0 10px">Setiap set berisi ${bp.total} soal: tiap indikator kisi-kisi terwakili. Soal yang sudah pernah dicetak tidak dipakai lagi sampai stoknya habis. Urutan soal dan pilihan jawaban diacak setiap kali.</p>
+      <p class="note" style="margin:2px 0 10px">Setiap set berisi ${bp.total} soal: tiap indikator kisi-kisi terwakili. ${I.fixed ? 'Soalnya sudah ditetapkan per set (teks bacaan berbeda tiap set); hanya urutan pilihan jawaban yang diacak, dengan kunci A–D tersebar rata.' : 'Soal yang sudah pernah dicetak tidak dipakai lagi sampai stoknya habis. Urutan soal dan pilihan jawaban diacak setiap kali, dengan kunci A–D tersebar rata.'}</p>
       ${X.bps.length > 1 ? `<label class="lbl" for="ex-bp">Ujian</label><select id="ex-bp">${X.bps.map(b => `<option value="${b.id}" ${b.id === bp.id ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</select>` : `<div class="ex-title">${esc(bp.title)}</div>`}
       <div class="ex-stats">
         <div><b class="num">${bp.exam_date ? esc(new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(bp.exam_date))) : '—'}</b><span>${dLeft == null ? 'tanggal ujian' : dLeft > 0 ? `H-${dLeft}` : dLeft === 0 ? 'hari ini' : 'sudah lewat'}</span></div>
@@ -237,7 +253,7 @@ async function renderExam(body, cat, seg) {
       ${I.fixed && !X.set ? '<p class="note" style="margin-top:8px">Pilih set yang mau dicetak. Tanda ✓ = set itu sudah pernah dicetak.</p>' : ''}
       ${X.set ? `<p class="note" style="margin-top:8px">${I.fixed ? 'Urutan pilihan jawaban diacak; soal tetap sama.' : X.printedId ? 'Set ini sudah tercatat sebagai dicetak.' : 'Set baru tercatat saat Anda menekan Cetak, jadi "Buat set lain" tidak menghabiskan stok.'} Di jendela cetak pilih <b>Save as PDF</b>, kertas A4.</p>` : ''}
       <details class="ex-kisi"><summary>Lihat kisi-kisi (${bp.items.length} indikator)</summary>
-        <ol>${bp.items.map(it => { const h = I.byK.get(it.k).length, u = I.byK.get(it.k).filter(q => !I.uses.has(q.id)).length; return `<li><span>${esc(it.label)}</span><small class="num">${esc(it.level)} · ${it.n}×/set · ${u}/${h} baru</small></li>`; }).join('')}</ol>
+        <ol>${bp.items.map(it => { const h = I.byK.get(it.k).length, u = I.byK.get(it.k).filter(q => !I.uses.has(q.id)).length; return `<li><span>${esc(it.label)}</span><small class="num">${esc(it.level || FORM[it.form] || 'PG')} · ${it.n}×/set · ${u}/${h} baru</small></li>`; }).join('')}</ol>
       </details>
     </div>
     <div id="pr-prev">${X.set ? sheetHtml(X.set) : '<div class="panel sunk empty">Pratinjau set soal muncul di sini.</div>'}</div>
@@ -286,9 +302,12 @@ async function buildExam(cat, bp, I, setKey = null) {
   // questions that share a passage stay next to each other
   const firstPos = new Map(); picked.forEach((q, i) => { if (q.context_id && !firstPos.has(q.context_id)) firstPos.set(q.context_id, i); });
   picked.sort((a, b) => (a.context_id ? firstPos.get(a.context_id) : picked.indexOf(a)) - (b.context_id ? firstPos.get(b.context_id) : picked.indexOf(b)));
+  // balance the key letters over the plain multiple-choice questions (PG Kompleks / Benar-Salah print without letters)
+  const free = picked.filter(q => !q.lock_options && (formOfK[q.skill] || 'pg') === 'pg' && ['A', 'B', 'C', 'D'].every(k => q.options?.[k] != null));
+  const tgt = new Map(); keyTargets(free.length).forEach((p, i) => tgt.set(free[i].id, p));
   const qs = await Promise.all(picked.map(async (q) => {
     const letters = ['A', 'B', 'C', 'D'].filter(k => q.options?.[k] != null);
-    const ord = q.lock_options ? letters : shuffle([...letters]);
+    const ord = q.lock_options ? letters : orderWithKey(letters, q.answer_key, tgt.get(q.id));
     return { ...q, form: formOfK[q.skill] || 'pg', opts: ord.map(k => q.options[k]), keyPos: ord.indexOf(q.answer_key), img: q.image_path ? await imageUrl(q.image_path) : null };
   }));
   const sub = cat.subjects.find(s => s.id === bp.subject_id);
