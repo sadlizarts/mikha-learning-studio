@@ -1634,3 +1634,15 @@ details.rp-row{display:block}details.rp-row>summary{list-style:none;cursor:point
 .ex-kisi ol{margin:8px 0 0;padding-left:22px;font-size:13px;color:var(--ink-2);max-height:320px;overflow:auto}
 .ex-kisi li{padding:3px 0;border-bottom:1px dashed rgba(255,255,255,.06)}
 .ex-kisi li small{display:block;color:var(--ink-3);font-weight:700}
+/* v3.10.0 print: PG Kompleks checklist and Benar-Salah table */
+.pq-tag{font:italic 12.5px/1.4 Georgia,serif;color:#333;margin:6px 0 4px}
+.pq-chk{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px}
+.pq-chk li{display:flex;gap:8px;align-items:flex-start}
+.pq-chk .box{flex:none;width:13px;height:13px;border:1.5px solid #111;border-radius:2px;margin-top:3px}
+.pq-chk .n{flex:none;width:24px;font-weight:700}
+.pq-bs{width:100%;border-collapse:collapse;margin-top:6px;font-size:13.5px}
+.pq-bs th,.pq-bs td{border:1px solid #777;padding:4px 6px;vertical-align:top;text-align:left;color:#111}
+.pq-bs th{background:#eee;font:700 12px/1.3 Arial,sans-serif}
+.pq-bs td:first-child,.pq-bs th:first-child{width:38px;text-align:center}
+.pq-bs td:nth-child(3),.pq-bs td:nth-child(4),.pq-bs th:nth-child(3),.pq-bs th:nth-child(4){width:34px;text-align:center}
+.pk-grid .wide{grid-column:span 3}
